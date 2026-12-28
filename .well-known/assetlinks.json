@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "it.terzotempo.app",
+      "sha256_cert_fingerprints": [
+        "0C:7D:B5:66:D7:F8:C1:DD:F5:BA:F0:18:89:A6:66:A2:DF:EF:CA:01:8C:AC:25:7A:A6:43:D7:E3:8D:50:23:F0"
+      ]
+    }
+  }
+]
