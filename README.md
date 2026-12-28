@@ -6,7 +6,7 @@ App web (PWA) per organizzare il calcetto: gruppi con link d'invito e regole, co
 - `index.html`, `style.css`, `app.js`: l'app
 - `config.js`: indirizzo e chiave pubblica del progetto Supabase, e `DONATE_URL` per il banner "Offrimi una birra" (oggi https://ko-fi.com/terzotempo; vuoto = banner nascosto)
 - `supabase.sql`: tabelle, permessi e funzioni del database (in fondo la parte delle notifiche push)
-- `supabase/functions/push/index.ts`: funzione Supabase che spedisce le notifiche push. Qui ha già l'indirizzo nuovo, ma va ripubblicata su Supabase solo al passaggio definitivo: fino ad allora le notifiche aprono il sito vecchio
+- `supabase/functions/push/index.ts`: funzione Supabase che spedisce le notifiche push. Qui ha già l'indirizzo nuovo, e a chi ha riattivato le notifiche sul sito nuovo non le manda anche dal vecchio (colonna `push_subs.site`). Va ripubblicata su Supabase al passaggio definitivo, dopo la colonna `site`
 - `.well-known/assetlinks.json`: collega il sito all'app Android
 - `manifest.webmanifest`, `sw.js`, `icons/`: installazione sul telefono, logo, icone e schermata di avvio (`icons/splash-bg.jpg`, `icons/logo-text.png`)
 - `vendor/supabase.js`: libreria Supabase (v2.120.0)

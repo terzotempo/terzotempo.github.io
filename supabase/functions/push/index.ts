@@ -19,6 +19,7 @@ async function getCfg() {
   return (cfg = data);
 }
 const APP = 'https://terzotempo.github.io/';
+const SITE = new URL(APP).host;
 const COL: Record<string, string> = { '#ff5b14': 'Arancio', '#2456e8': 'Blu', '#f4f4f1': 'Bianco', '#1d1f24': 'Nero', '#d6223a': 'Rosso', '#ffc61a': 'Giallo', '#169c5a': 'Verde', '#7b3fe4': 'Viola', '#5bc2e7': 'Celeste' };
 const cn = (c: string) => COL[c] ?? 'Squadra';
 const when = (d: string) => new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).format(new Date(d));
@@ -82,10 +83,14 @@ Deno.serve(async req => {
   if (!users.length) return new Response('nobody');
   const { data: prefs } = await db.from('notify_prefs').select('user_id, prefs').in('user_id', users);
   const off = new Set((prefs ?? []).filter(r => r.prefs?.[pref] === false).map(r => r.user_id));
-  const { data: subs } = await db.from('push_subs').select('*').in('user_id', users.filter(u => !off.has(u)));
+  const { data: all } = await db.from('push_subs').select('*').in('user_id', users.filter(u => !off.has(u)));
+  // passaggio al sito nuovo: chi ha già riattivato le notifiche lì non le riceve anche dal vecchio (stessa persona, stesso tipo di telefono)
+  const kind = (s: { user_id: string; endpoint: string }) => s.user_id + ' ' + new URL(s.endpoint).host;
+  const moved = new Set((all ?? []).filter(s => s.site === SITE).map(kind));
+  const subs = (all ?? []).filter(s => s.site === SITE || !moved.has(kind(s)));
   const msg = JSON.stringify({ title, body, url, tag: b.t === 'goal' || b.t === 'kick' || b.t === 'end' ? 'live-' + m.id : b.t + '-' + m.id });
   let sent = 0;
-  await Promise.all((subs ?? []).map(async s => {
+  await Promise.all(subs.map(async s => {
     try { await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, msg, { TTL: b.t === 'goal' ? 600 : 43200, urgency: 'high' }); sent++; }
     catch (err) { const c = (err as { statusCode?: number }).statusCode; if (c === 404 || c === 410) await db.from('push_subs').delete().eq('endpoint', s.endpoint); }
   }));

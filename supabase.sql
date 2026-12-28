@@ -350,6 +350,8 @@ create table if not exists public.push_subs (
   auth text not null,
   created_at timestamptz not null default now()
 );
+-- da quale sito è stata attivata la notifica (vuoto = vecchio indirizzo): chi la riattiva sul sito nuovo non la riceve doppia
+alter table public.push_subs add column if not exists site text;
 create index if not exists push_subs_user_idx on public.push_subs(user_id);
 alter table public.push_subs enable row level security;
 drop policy if exists push_subs_own on public.push_subs;
