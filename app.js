@@ -72,6 +72,10 @@ const grp = id => G.find(g => g.id === id);
 const mt = id => M.find(m => m.id === id) || (/^[0-9a-f]{8}$/.test(id) ? M.find(m => m.id.startsWith(id)) : undefined);
 const colName = c => (COL.find(x => x.c === c) || {n:'Squadra'}).n;
 const light = c => ['#f4f4f1','#ffc61a','#5bc2e7'].includes(c);
+// i colori arrivano dal database e finiscono nell'HTML: passa solo #rrggbb
+const hex = (c, d = '#ff5b14') => /^#[0-9a-f]{6}$/i.test(c) ? c : d;
+const fmod = f => /^[0-9-]{3,9}$/.test(f) ? f : '2-2';
+const ids = a => (Array.isArray(a) ? a : []).filter(x => /^[0-9a-f-]{36}$/i.test(x));
 const tdot = c => `<span class="dot" style="background:${c}"></span>`;
 const fmtD = (t, o) => new Date(t).toLocaleDateString('it-IT', o);
 const hm = t => new Date(t).toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
@@ -165,10 +169,10 @@ async function reload() {
   F = fr.map(f => ({id:f.id, g:f.group_id, n:f.name, ad:f.address, lat:f.lat, lng:f.lng, sv:f.services || [], ph:f.phone, no:f.notes})).sort((a, b) => a.n.localeCompare(b.n));
   sb.from('notify_prefs').select('prefs').maybeSingle().then(({data}) => { if (data) npref = data.prefs || {}; });
   P = pr.map(r => ({id:r.id, n:r.name, r:r.level, pos:r.pos || 'J', sk:r.skills || null, uid:r.user_id, g:r.group_id, adm:r.is_admin, mis:!!r.is_coach, act:r.active, inj:!!r.injured}));
-  G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:g.color, code:g.invite_code, ru:g.rules || '',
+  G = gr.map(g => ({id:g.id, n:g.name, d:g.descr, c:hex(g.color), code:g.invite_code, ru:g.rules || '',
     pl:P.filter(p => p.g === g.id && p.act).sort((a, b) => a.n.localeCompare(b.n)).map(p => p.id)}));
   M = mr.map(m => ({id:m.id, g:m.group_id, cb:m.created_by, caps:m.captains || [], dt:Date.parse(m.starts_at), loc:m.location, fid:m.field_id, fmt:m.fmt, st:m.status,
-    A:{c:m.team_a.c, f:m.team_a.f, p:[...(m.team_a.p || [])]}, B:{c:m.team_b.c, f:m.team_b.f, p:[...(m.team_b.p || [])]},
+    A:{c:hex(m.team_a.c), f:fmod(m.team_a.f), p:ids(m.team_a.p)}, B:{c:hex(m.team_b.c, '#2456e8'), f:fmod(m.team_b.f), p:ids(m.team_b.p)},
     vd:m.vote_deadline ? Date.parse(m.vote_deadline) : null, cs:m.clock_start ? Date.parse(m.clock_start) : null, ca:m.clock_acc || 0, km:m.keeper_min ?? 6, sa:m.score_a, sb:m.score_b, lk:!!m.score_locked, op:m.opens_at ? Date.parse(m.opens_at) : null, cu:{}, ra:{}, goals:[], cards:[], votes:{}}));
   const byId = Object.fromEntries(M.map(m => [m.id, m]));
   const off = new Set(P.filter(p => !p.act).map(p => p.id));
@@ -1173,7 +1177,7 @@ async function loadJoin() {
   if (error) { toast(errMsg(error)); joinInfo = {bad:true}; }
   else if (!data) joinInfo = {bad:true};
   else if (data.member) { localStorage.removeItem('joinCode'); joinCode = null; await reload(); location.hash = 'g-' + data.id; return; }
-  else joinInfo = data;
+  else joinInfo = {...data, color: hex(data.color)};
   render();
 }
 
