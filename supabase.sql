@@ -805,7 +805,7 @@ begin
     else
       nid := case when exists (select 1 from players where id = x) then gen_random_uuid() else x end;
       uid := nullif(r->>'user_id', '')::uuid;
-      if not same then uid := null; end if;
+      if not same or uid is distinct from auth.uid() then uid := null; end if; -- gli altri si ricollegano dal link d'invito
       if uid is not null and (not exists (select 1 from auth.users where id = uid) or exists (select 1 from players where group_id = p_group and user_id = uid)) then uid := null; end if;
       insert into players(id, group_id, user_id, name, level, pos, skills, is_admin, is_coach, active, injured, created_at)
       values (nid, p_group, uid, left(trim(r->>'name'), 40), coalesce((r->>'level')::int, 3), coalesce(nullif(r->>'pos', ''), 'J'),
@@ -1044,3 +1044,59 @@ begin
   if was = 'present' then perform fill_reserves(p_match); end if;
   return st;
 end $$;
+
+-- ---------- aggiornamento: sicurezza di account e colori (29 dicembre 2026) ----------
+-- 1) Il collegamento giocatore-account lo cambiano solo le funzioni del database (crea gruppo, link d'invito, esci),
+--    mai direttamente un'app: altrimenti un admin potrebbe collegare al suo gruppo l'account di un altro.
+create or replace function public.tg_player_link() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  if current_user not in ('anon', 'authenticated') then return new; end if;
+  if tg_op = 'INSERT' and new.user_id is not null then
+    raise exception 'L''account si collega solo dal link d''invito'; end if;
+  if tg_op = 'UPDATE' and (new.user_id is distinct from old.user_id or new.group_id is distinct from old.group_id) then
+    raise exception 'L''account si collega solo dal link d''invito'; end if;
+  return new;
+end $$;
+revoke all on function public.tg_player_link from public, anon, authenticated;
+drop trigger if exists player_link on public.players;
+create trigger player_link before insert or update on public.players for each row execute function public.tg_player_link();
+
+-- La password provvisoria non si può creare per chi gioca anche in un gruppo di cui non sei admin.
+create or replace function public.admin_temp_password(p_player uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare pr players; abc text := 'abcdefghjkmnpqrstuvwxyz23456789'; pw text := ''; b bytea; i int;
+begin
+  select * into pr from players where id = p_player;
+  if pr.id is null then raise exception 'Giocatore non trovato'; end if;
+  if not is_admin(pr.group_id) then raise exception 'Solo l''admin del gruppo può farlo'; end if;
+  if pr.user_id is null then raise exception 'Questo giocatore non ha un account'; end if;
+  if not pr.active then raise exception 'Il giocatore non è nella rosa'; end if;
+  if pr.user_id = auth.uid() then raise exception 'La tua password la cambi dal Profilo'; end if;
+  if exists (select 1 from players where user_id = pr.user_id and active and is_admin) then
+    raise exception 'Non si può fare per un altro admin'; end if;
+  if exists (select 1 from players where user_id = pr.user_id and active and not is_admin(group_id)) then
+    raise exception 'Questo giocatore è anche in un altro gruppo: non si può fare da qui'; end if;
+  b := extensions.gen_random_bytes(8);
+  for i in 0..7 loop pw := pw || substr(abc, 1 + get_byte(b, i) % length(abc), 1); end loop;
+  update auth.users set encrypted_password = extensions.crypt(pw, extensions.gen_salt('bf')),
+    raw_user_meta_data = coalesce(raw_user_meta_data, '{}'::jsonb) || '{"must_change": true}'::jsonb,
+    updated_at = now()
+  where id = pr.user_id;
+  delete from auth.sessions where user_id = pr.user_id;
+  return pw;
+end $$;
+revoke all on function public.admin_temp_password from public, anon;
+grant execute on function public.admin_temp_password to authenticated;
+
+-- 2) Colori, moduli, squadre, capacità e codici d'invito accettati solo nel formato giusto: finiscono nelle pagine degli altri.
+alter table public.groups drop constraint if exists groups_color_safe, drop constraint if exists groups_code_safe;
+alter table public.groups add constraint groups_color_safe check (color ~ '^#[0-9a-fA-F]{6}$'),
+  add constraint groups_code_safe check (invite_code ~ '^[A-Za-z0-9_-]{4,40}$');
+alter table public.matches drop constraint if exists matches_teams_safe;
+alter table public.matches add constraint matches_teams_safe check (coalesce(
+  team_a->>'c' ~ '^#[0-9a-fA-F]{6}$' and team_b->>'c' ~ '^#[0-9a-fA-F]{6}$'
+  and team_a->>'f' ~ '^[0-9-]{3,9}$' and team_b->>'f' ~ '^[0-9-]{3,9}$'
+  and (team_a->'p')::text ~ '^\[("[0-9a-f-]{36}"(, )?)*\]$' and (team_b->'p')::text ~ '^\[("[0-9a-f-]{36}"(, )?)*\]$', false));
+alter table public.players drop constraint if exists players_skills_safe;
+alter table public.players add constraint players_skills_safe check (skills is null or skills::text ~ '^\{("[a-z]{3}": [0-9]{1,2}(, )?)*\}$');
