@@ -19,6 +19,7 @@ const AVC = ['#3b4150','#2456e8','#169c5a','#7b3fe4','#c2410c','#0e7490','#9d174
 let sb = null, user = null, loaded = false, dirty = false;
 let P = [], G = [], M = [], F = [];
 let route = 'home', mtab = {}, sel = null, dsel = null, ft = 'A', hf = {g:'', q:''}, evk = 'g', rks = 'g', lg = null, shot = null;
+let gv = 'list', calM = null, calD = null; // Partite: elenco o calendario, mese mostrato, giorno scelto
 let recovering = false, authInfo = '', authKnown = false;
 // schermata di avvio: resta almeno 1,2 s e sparisce quando l'app è pronta (al massimo dopo 6 s)
 const T0 = Date.now();
@@ -299,7 +300,9 @@ function vMatches() {
     <div class="stack">${rest.map(matchCard).join('') || `<p class="card empty">${nx ? 'Nessun\'altra partita in programma.' : 'Nessuna partita in programma.'}</p>`}</div>`;
   const q = hf.q.trim().toLowerCase();
   const dn = ms.filter(m => m.st === 'done' && (!q || [...m.A.p, ...m.B.p].some(p => pl(p).n.toLowerCase().includes(q)))).reverse();
-  h += `<h2>Giocate</h2>${ms.some(m => m.st === 'done') ? `<input id="hq" type="search" placeholder="Cerca le partite di un giocatore" value="${esc(hf.q)}" autocomplete="off" aria-label="Cerca per giocatore" style="margin-bottom:10px">` : ''}
+  h += `<div class="vt" role="group" aria-label="Vista delle partite">${[['list','Giocate'],['cal','Calendario']].map(([v, l]) => `<button class="${gv === v ? 'on' : ''}" aria-pressed="${gv === v}" data-act="gv" data-v="${v}">${l}</button>`).join('')}</div>`;
+  if (gv === 'cal') return h + vCal(ms);
+  h += `${ms.some(m => m.st === 'done') ? `<input id="hq" type="search" placeholder="Cerca le partite di un giocatore" value="${esc(hf.q)}" autocomplete="off" aria-label="Cerca per giocatore" style="margin-bottom:10px">` : ''}
     <div class="stack">${dn.map(m => {
       const s = score(m), w = mvp(m), sc = {};
       m.goals.forEach(x => { const k = x.o ? x.p + '|o' : x.p; sc[k] = (sc[k] || 0) + 1; });
@@ -311,6 +314,31 @@ function vMatches() {
   return h;
 }
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+/* calendario del mese: giocate col punteggio, in programma con l'orario (ms in ordine di data) */
+const mIx = t => { const d = new Date(t); return d.getFullYear() * 12 + d.getMonth(); };
+function vCal(ms) {
+  const now = mIx(Date.now()), ix = ms.map(m => mIx(m.dt)), lo = Math.min(now, ...ix), hi = Math.max(now, ...ix);
+  const cur = Math.min(hi, Math.max(lo, calM ?? now)), y = Math.floor(cur / 12), mo = cur % 12;
+  const inM = ms.filter(m => mIx(m.dt) === cur), by = {};
+  inM.forEach(m => { const d = new Date(m.dt).getDate(); (by[d] = by[d] || []).push(m); });
+  const n = new Date(y, mo + 1, 0).getDate(), pad = (new Date(y, mo, 1).getDay() + 6) % 7, today = cur === now ? new Date().getDate() : 0;
+  const sel = by[calD]?.length > 1 ? calD : null;
+  const cell = d => {
+    const l = by[d], t = d === today ? ' today' : '';
+    if (!l) return `<span class="cd${t}"><b>${d}</b></span>`;
+    const m = l[0], s = score(m), dn = m.st === 'done', many = l.length > 1, dl = fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'});
+    const lab = many ? `${dl}, ${l.length} partite` : dn ? `${dl}, ${colName(m.A.c)} ${s.a}, ${colName(m.B.c)} ${s.b}` : `${dl}, ${m.cs ? 'in diretta' : 'in programma alle ' + hm(m.dt)}${m.op ? ', non ancora attiva' : ''}`;
+    const body = many ? `<em>${l.length}</em><i>partite</i>` : dn ? `<em>${s.a}–${s.b}</em><i>${tdot(m.A.c)}${tdot(m.B.c)}</i>` : m.cs ? `<em>${s.a}–${s.b}</em><i>● live</i>` : `<em class="h">${hm(m.dt)}</em><i>${m.op ? '🕒' : ''}</i>`;
+    const c = `cd ${l.every(x => x.st === 'done') ? 'done' : l.every(x => x.op) ? 'sch op' : 'sch'}${t}${sel === d ? ' sel' : ''}`;
+    return many ? `<button class="${c}" data-act="cald" data-v="${d}" aria-pressed="${sel === d}" aria-label="${esc(lab)}"><b>${d}</b>${body}</button>` : `<a class="${c}" href="#m-${m.id}" aria-label="${esc(lab)}"><b>${d}</b>${body}</a>`;
+  };
+  const list = sel ? by[sel] : inM;
+  return `<div class="card calb"><div class="calh"><button data-act="calm" data-v="${cur - 1}" ${cur <= lo ? 'disabled' : ''} aria-label="Mese precedente">‹</button><h3>${esc(cap(fmtD(new Date(y, mo, 1), {month:'long', year:'numeric'})))}</h3><button data-act="calm" data-v="${cur + 1}" ${cur >= hi ? 'disabled' : ''} aria-label="Mese successivo">›</button></div>
+    <div class="calg">${['lun','mar','mer','gio','ven','sab','dom'].map(x => `<span class="cw">${x}</span>`).join('')}${'<span></span>'.repeat(pad)}${Array.from({length: n}, (_, i) => cell(i + 1)).join('')}</div>
+    <div class="call"><span><i class="done"></i>Giocata</span><span><i class="sch"></i>In programma</span>${ms.some(m => m.op) ? '<span><i class="sch op"></i>Non ancora attiva</span>' : ''}</div></div>
+    <div class="stack" style="margin-top:10px">${list.map(matchCard).join('') || '<p class="card empty">Nessuna partita in questo mese.</p>'}</div>`;
+}
 
 /* ---------- Giocatori ---------- */
 function vPlayers() {
@@ -1280,6 +1308,9 @@ document.addEventListener('click', async e => {
     render();
   }
   else if (a === 'evk') { evk = b.dataset.k; render(); }
+  else if (a === 'gv') { gv = b.dataset.v; calM = calD = null; render(); }
+  else if (a === 'calm') { calM = +b.dataset.v; calD = null; render(); }
+  else if (a === 'cald') { calD = calD === +b.dataset.v ? null : +b.dataset.v; render(); }
   else if (a === 'rks') { rks = b.dataset.v; render(); }
   else if (a === 'skills') {
     const x = pl(b.dataset.p), sk = x.sk || {};
