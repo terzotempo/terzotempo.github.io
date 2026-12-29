@@ -549,10 +549,12 @@ function wxHtml(m, kind) {
 function wxPaint() {
   document.querySelectorAll('[data-wx]').forEach(el => { const m = mt(el.dataset.wx); el.outerHTML = (m && wxHtml(m, el.dataset.k)) || ''; });
 }
+// ore mostrate nel dettaglio: da una prima del calcio d'inizio a due dopo
+const wxHours = (w, c) => [w.i - 1, w.i, w.i + 1, w.i + 2].filter(x => x >= 0 && x < c.t.length);
 function wxModal(m) {
   const w = wxOf(m), c = w && wxC[w.k]; if (!c?.t) return;
   const rows = [];
-  for (let x = Math.max(0, w.i - 1); x <= Math.min(c.t.length - 1, w.i + 2); x++) {
+  for (const x of wxHours(w, c)) {
     const p = c.pp[x];
     rows.push(`<div class="wxh${x === w.i ? ' on' : ''}"><b>${hm(c.t[x])}</b><span class="wxi">${wxIco(c.wc[x], c.dy[x])}</span><span>${Math.round(c.te[x])}°</span>
       <span class="wxhp">${p != null ? `<span class="small">${p}%${c.mm[x] ? ` · ${String(c.mm[x]).replace('.', ',')} mm` : ''}</span>${wxBar(p)}` : '<span class="small mut">—</span>'}</span><span class="small mut">${Math.round(c.ws[x])} km/h</span></div>`);
@@ -563,7 +565,7 @@ function wxModal(m) {
     ${w.pp != null ? `<p style="margin-top:12px"><b>Pioggia ${w.pp}%</b> · ${wxRain(w.pp)}</p>${wxBar(w.pp)}<div class="wxsc small mut"><span>0%</span><span>50%</span><span>100%</span></div>` : ''}
     <h2 style="font-size:20px;margin-top:18px">Ora per ora</h2><div class="card wxhs">${rows.join('')}</div>
     <p class="note">Probabilità di pioggia: la più alta tra l'ora del calcio d'inizio e quella dopo. Previsioni di Open-Meteo, aggiornate ogni mezz'ora; compaiono ${WX_DAYS} giorni prima della partita e sono più affidabili man mano che si avvicina.</p>
-    <button class="btn ghost" style="width:100%;margin-top:12px" data-act="cancel">Chiudi</button>`);
+    <div class="row" style="margin-top:12px"><button class="btn ghost" data-act="cancel">Chiudi</button><button class="btn sp" data-act="shot" data-k="wx" data-m="${m.id}">Condividi il meteo</button></div>`);
 }
 const svChips = (sv, all) => (all ? SV : SV.filter(x => sv.includes(x[0]))).map(([k, e, n]) => `<span class="pill sv ${sv.includes(k) ? 'on' : ''}">${e} ${n}</span>`).join('');
 function fieldSel(gid, fid, loc) {
@@ -1392,18 +1394,19 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'shot') {
     b.disabled = true;
-    const pk = b.dataset.k === 'pitch', name = shotName(m, pk);
-    const url = pk ? pitchImage(m) : await resultImage(m);
+    const k = b.dataset.k, name = shotName(m, k);
+    const url = k === 'pitch' ? pitchImage(m) : k === 'wx' ? await wxImage(m) : await resultImage(m);
     b.disabled = false;
-    shot = {m: m.id, url, pk, file: new File([await (await fetch(url)).blob()], name, {type: 'image/png'})};
-    modal(`<h3 style="font-size:26px">${pk ? 'Campetto da condividere' : 'Risultato da condividere'}</h3>
-      <img class="shot" src="${url}" alt="Immagine del risultato">
+    if (!url) { toast('Previsione non disponibile, riprova tra poco'); return; }
+    shot = {m: m.id, url, text: k === 'pitch' ? pitchText(m) : k === 'wx' ? wxText(m) : shareText(m), file: new File([await (await fetch(url)).blob()], name, {type: 'image/png'})};
+    modal(`<h3 style="font-size:26px">${k === 'pitch' ? 'Campetto' : k === 'wx' ? 'Meteo' : 'Risultato'} da condividere</h3>
+      <img class="shot" src="${url}" alt="Immagine da condividere">
       <div class="row" style="margin-top:12px"><button class="btn ghost" data-act="cancel">Chiudi</button><a class="btn ghost" href="${url}" download="${name}">Scarica</a><button class="btn sp" data-act="shot2">Condividi</button></div>`);
   }
   else if (a === 'shot2') {
-    const mm = mt(shot?.m); if (!mm) return;
+    if (!shot) return;
     const file = shot.file;
-    if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], text: shot.pk ? pitchText(mm) : shareText(mm)}); } catch {} }
+    if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file], text: shot.text}); } catch {} }
     else { const l = document.createElement('a'); l.href = shot.url; l.download = file.name; l.click(); toast('Immagine scaricata: allegala nel gruppo WhatsApp'); }
   }
   else if (a === 'pos') { const w = document.getElementById('ppos'); w.dataset.v = b.dataset.v; w.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); }
@@ -2208,7 +2211,7 @@ async function sheetSave(m) {
   m.goals.sort((x, y) => x.m - y.m);
   closeModal(); render();
 }
-const shotName = (m, pk) => `${pk ? 'formazioni' : 'risultato'}-${ymd(m.dt)}.png`;
+const shotName = (m, k) => `${k === 'pitch' ? 'formazioni' : k === 'wx' ? 'meteo' : 'risultato'}-${ymd(m.dt)}.png`;
 const pitchText = m => `${grp(m.g)?.n || 'Calcetto'}, ${fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'})} alle ${hm(m.dt)}${m.loc ? ', ' + m.loc : ''}: ecco le squadre`;
 function pitchImage(m) {
   const W = 1080, S = 2.4, PW = 300 * S, PH = 460 * S, top = 250, Hh = top + PH + 170;
@@ -2254,6 +2257,60 @@ function pitchImage(m) {
     if (bench) { const lw = x.measureText(lab).width; x.fillStyle = '#a0a6b1'; x.font = BA(500, 28); x.fillText(fit('Panchina: ' + bench, W - 200 - lw), 150 + lw, y); }
   };
   line('B', top + PH + 70); line('A', top + PH + 130);
+  return cv.toDataURL('image/png');
+}
+function wxText(m) {
+  const w = wxOf(m);
+  return `${w?.te != null ? wxIco(w.wc, w.dy) + ' ' : ''}Meteo per la partita di ${fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'})} alle ${hm(m.dt)}${m.loc ? ', ' + m.loc : ''}${w?.te != null ? `: ${wxTxt(w.wc).toLowerCase()}, ${w.te}°${w.pp != null ? `, pioggia ${w.pp}% (${wxRain(w.pp)})` : ''}` : ''}\n👉 ${location.origin + location.pathname}#m-${m.id.slice(0, 8)}`;
+}
+// la schermata "Meteo al campo" come immagine
+async function wxImage(m) {
+  const w = wxOf(m), c = w && wxC[w.k]; if (!c?.t || w.i == null) return null;
+  try { await Promise.all(['800 100px "Barlow Condensed"', '700 40px "Barlow Condensed"', '600 30px Barlow', '500 30px Barlow'].map(f => document.fonts.load(f))); } catch {}
+  const hs = wxHours(w, c), rain = w.pp != null, yR = 610, yH = rain ? yR + 220 : yR, RH = 104;
+  const W = 1080, Hh = yH + 90 + hs.length * RH + 100, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+  const x = cv.getContext('2d'), g = grp(m.g);
+  const BC = (wt, px) => `${wt} ${px}px "Barlow Condensed", Barlow, sans-serif`, BA = (wt, px) => `${wt} ${px}px Barlow, sans-serif`;
+  const fit = (t, max) => { t = String(t); if (x.measureText(t).width <= max) return t; while (t.length > 1 && x.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+  const box = (X, Y, w0, h0, rad) => { x.beginPath(); x.roundRect ? x.roundRect(X, Y, w0, h0, rad) : x.rect(X, Y, w0, h0); x.fill(); };
+  const put = (t, X, Y, font, color, al = 'left', max = W - 160) => { x.font = font; x.fillStyle = color; x.textAlign = al; x.fillText(fit(t, max), X, Y); };
+  // stessi colori della barra nell'app (.wxbar)
+  const bar = (p, X, Y, w0, h0, dot) => {
+    const gr = x.createLinearGradient(X, 0, X + w0, 0);
+    [[0, '#1fae5b'], [.3, '#9ccc3a'], [.55, '#f2c200'], [.75, '#f07a1a'], [1, '#e0332c']].forEach(a => gr.addColorStop(...a));
+    x.fillStyle = gr; box(X, Y, w0, h0, h0 / 2);
+    x.beginPath(); x.arc(X + w0 * p / 100, Y + h0 / 2, dot, 0, Math.PI * 2); x.fillStyle = '#fff'; x.fill(); x.lineWidth = dot / 3; x.strokeStyle = '#14161b'; x.stroke();
+  };
+  x.fillStyle = '#14161b'; x.fillRect(0, 0, W, Hh);
+  x.fillStyle = '#ff5b14'; x.fillRect(0, 0, W, 16);
+  put('TERZO TEMPO · METEO AL CAMPO', 80, 100, BC(800, 40), '#ff5b14');
+  put(g?.n || 'Calcetto', 80, 175, BC(800, 72), '#fff');
+  put(`${cap(fmtD(m.dt, {weekday:'long', day:'numeric', month:'long'}))} · ${hm(m.dt)}`, 80, 230, BA(600, 36), '#fff');
+  put(fd(m.fid)?.n || m.loc, 80, 278, BA(500, 32), '#a0a6b1');
+  // previsione per l'ora della partita
+  x.fillStyle = '#23262e'; box(80, 320, W - 160, 220, 28);
+  put(wxIco(w.wc, w.dy), 120, 470, BA(500, 120), '#fff');
+  put(`${w.te}°`, 300, 445, BC(800, 120), '#fff');
+  const tx = 300 + x.measureText(`${w.te}°`).width + 28; // subito dopo i gradi, anche con -10°
+  put(wxTxt(w.wc), tx, 440, BC(700, 60), '#fff', 'left', W - 110 - tx);
+  put(`Vento fino a ${w.ws} km/h${w.ss ? ` · tramonto alle ${hm(w.ss)}` : ''}`, 300, 505, BA(500, 32), '#c9ccd3', 'left', W - 420);
+  if (rain) {
+    put(`Pioggia ${w.pp}% · ${wxRain(w.pp)}`, 80, yR + 20, BC(700, 50), '#fff');
+    bar(w.pp, 80, yR + 58, W - 160, 24, 26);
+    ['0%', '50%', '100%'].forEach((t, i) => put(t, [80, W / 2, W - 80][i], yR + 130, BA(500, 28), '#a0a6b1', ['left', 'center', 'right'][i]));
+  }
+  put('ORA PER ORA', 80, yH + 30, BC(700, 38), '#a0a6b1');
+  hs.forEach((h, i) => {
+    const y = yH + 60 + i * RH, p = c.pp[h], b = y + 62;
+    if (h === w.i) { x.fillStyle = '#23262e'; box(60, y, W - 120, RH - 8, 20); }
+    put(hm(c.t[h]), 80, b, BC(800, 44), h === w.i ? '#ff5b14' : '#fff');
+    put(wxIco(c.wc[h], c.dy[h]), 215, b + 3, BA(500, 50), '#fff');
+    put(`${Math.round(c.te[h])}°`, 320, b, BC(700, 48), '#fff');
+    if (p != null) { put(`${p}%${c.mm[h] ? ` · ${String(c.mm[h]).replace('.', ',')} mm` : ''}`, 440, y + 40, BA(600, 28), '#fff'); bar(p, 440, y + 60, 360, 14, 14); }
+    else put('—', 440, b, BA(500, 32), '#a0a6b1');
+    put(`${Math.round(c.ws[h])} km/h`, W - 80, b, BA(500, 32), '#c9ccd3', 'right', 170);
+  });
+  put('Previsioni di Open-Meteo: possono cambiare fino al giorno della partita', 80, Hh - 45, BA(500, 26), '#7d838e');
   return cv.toDataURL('image/png');
 }
 function shareText(m) {
