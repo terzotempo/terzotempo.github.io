@@ -937,7 +937,7 @@ async function pushEnable() {
     }
     const j = sub.toJSON();
     await sb.from('push_subs').delete().eq('endpoint', j.endpoint);
-    const {error} = await sb.from('push_subs').insert({endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth});
+    const {error} = await sb.from('push_subs').insert({endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, site: location.host});
     if (error) { toast(errMsg(error)); return; }
     pushOn = true; toast('Notifiche attive su questo telefono');
   } catch (e) { toast('Non sono riuscito ad attivarle: ' + (e.message || e)); }
