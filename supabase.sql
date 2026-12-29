@@ -1100,3 +1100,18 @@ alter table public.matches add constraint matches_teams_safe check (coalesce(
   and (team_a->'p')::text ~ '^\[("[0-9a-f-]{36}"(, )?)*\]$' and (team_b->'p')::text ~ '^\[("[0-9a-f-]{36}"(, )?)*\]$', false));
 alter table public.players drop constraint if exists players_skills_safe;
 alter table public.players add constraint players_skills_safe check (skills is null or skills::text ~ '^\{("[a-z]{3}": [0-9]{1,2}(, )?)*\}$');
+
+-- ---------- aggiornamento: tolti i permessi che non servono (29 dicembre 2026) ----------
+-- chi non ha fatto l'accesso (anon) non usa nessuna tabella; chi ha fatto l'accesso resta limitato dalle regole qui sopra
+revoke all on public.groups, public.players, public.matches, public.callups, public.events, public.votes, public.fields, public.push_subs, public.notify_prefs from anon;
+revoke truncate, references, trigger on public.groups, public.players, public.matches, public.callups, public.events, public.votes, public.fields, public.push_subs, public.notify_prefs from authenticated;
+-- funzioni dell'app: solo con l'accesso
+revoke all on function public.is_member(uuid), public.is_admin(uuid), public.is_mister(uuid), public.match_group(uuid), public.can_see_match(uuid), public.can_teams(uuid),
+  public.set_score(uuid, int, int, boolean), public.unlock_score(uuid) from public, anon;
+grant execute on function public.is_member(uuid), public.is_admin(uuid), public.is_mister(uuid), public.match_group(uuid), public.can_see_match(uuid), public.can_teams(uuid),
+  public.set_score(uuid, int, int, boolean), public.unlock_score(uuid) to authenticated, service_role;
+-- funzioni interne: le usa solo il database
+revoke all on function public.jarr(jsonb), public.tg_callup_gone(), public.tg_events_lock(), public.tg_match_callups(), public.tg_match_opens(), public.tg_player_callups(),
+  public.tg_push_callup(), public.tg_push_event(), public.tg_push_match(), public.tg_score_guard() from public, anon, authenticated;
+alter function public.jarr(jsonb) set search_path = public;
+alter function public.tg_score_guard() set search_path = public;
